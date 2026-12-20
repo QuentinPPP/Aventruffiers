@@ -935,7 +935,7 @@ const ro = new ResizeObserver(() => { vb.h = vb.w * ratio(); if (vb.h > 1000 || 
 function renderAll() { for (const f of [renderPanel, drawMissions, drawTokens, moveTokens, () => G?.update(), renderMobile, renderGate, renderDaily]) { try { f(); } catch (e) { console.error(e); } } }
 // ---------- Relief 3D (au choix avec la carte 2D) ----------
 const wrap = $('wrap');
-let mode = '2d', G = null;
+let mode = '2d', G = null, SCENE3D = null, CRIT_SYNC = null;
 const loadScript = src => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
 const elev = (x, y) => !TERRAIN.hm ? 0 : onLand(x, y) ? 1.5 + Math.max(0, TERRAIN.hm[Math.max(0, Math.min(499, Math.round(y / 2))) * 800 + Math.max(0, Math.min(799, Math.round(x / 2)))]) * 110 : -1.5;
 async function init3D() {
@@ -956,7 +956,7 @@ async function init3D() {
   const land = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: t })); land.position.set(800, 0, 500); scene.add(land);
   const base = new THREE.Mesh(new THREE.BoxGeometry(1600, 40, 1000), new THREE.MeshLambertMaterial({ color: '#2a2118' })); base.position.set(800, -21.6, 500); scene.add(base);
   scene.add(new THREE.AmbientLight('#ffffff', .72));
-  const sun = new THREE.DirectionalLight('#fff1d6', .55); sun.position.set(-600, 900, -400); scene.add(sun);
+  const sun = new THREE.DirectionalLight('#fff1d6', .55); sun.position.set(-600, 900, -400); scene.add(sun); SCENE3D = scene;
   const ctl = new THREE.MapControls(cam, renderer.domElement);
   ctl.enableDamping = true; ctl.dampingFactor = .08; ctl.screenSpacePanning = false; ctl.minDistance = 100; ctl.maxDistance = 2600; ctl.maxPolarAngle = 1.38;
   const VIEWS = { trois: { p: [800, 900, 1640], t: [820, 0, 470] }, dessus: { p: [800, 1700, 520], t: [800, 0, 500] }, rase: { p: [880, 150, 860], t: [1080, 60, 380] } };
@@ -999,7 +999,7 @@ async function init3D() {
   const loop = now => {
     if (mode === '3d') {
       if (anim) { const k = Math.min(1, (now - anim.t0) / 1200), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; cam.position.lerpVectors(anim.from.p, anim.to.p, e); ctl.target.lerpVectors(anim.from.t, anim.to.t, e); if (k === 1) anim = null; }
-      ctl.update(); renderer.render(scene, cam); place();
+      ctl.update(); try { CRIT_SYNC?.(); } catch (e) { console.error(e); } renderer.render(scene, cam); place();
     }
     requestAnimationFrame(loop);
   };
@@ -1356,6 +1356,11 @@ try { if (localStorage.getItem('aventruffiers-mode') === '3d') setMode('3d'); } 
       '.KKKKKKKKKWWW...', '..KKKKKKKKWW....', '..KKKKKKKKW.....', '..WK.KW..KW.W...', '..W..W...W..W...'], [
       '...........KK.K.', '..........KKKKK.', '..........KEWKK.', 'W.........KWWWWK', 'KK.......KKWWWW.', '.KK.....KKWWWP..',
       '.KKKKKKKKKWWW...', '..KKKKKKKKWW....', '..KKKKKKKKW.....', '...KW.K..KWW....', '...W..W..W..W...']] },
+    shiba: { pal: { O: '#d27a2c', C: '#f4e4c4', K: '#1b120c' }, f: [[
+      '...........O.O..', '..........OOOOO.', '..........OKCCO.', '.OO.......OCCCCK', 'O.CO.....OOCCC..', 'OCCO....OOOCC...',
+      '.OOOOOOOOOOCC...', '..OOOOOOOOOC....', '..OOOOOOOOC.....', '..CO.OC..OC.C...', '..C..C...C..C...'], [
+      '...........O.O..', '..........OOOOO.', '..........OKCCO.', '.OO.......OCCCCK', 'O.CO.....OOCCC..', 'OCCO....OOOCC...',
+      '.OOOOOOOOOOCC...', '..OOOOOOOOOC....', '..OOOOOOOOC.....', '...CO.O..OCC....', '...C..C..C..C...']] },
     voilier: { pal: { K: '#3b2a1a', R: '#b8352a', W: '#efe6cf', B: '#6b4423', D: '#3f2814', L: '#9fd0e0' }, f: [[
       '.....K......', '.....KR.....', '....WKRR....', '...WWKRRR...', '..WWWKRRRR..', '.WWWWKRRRRR.', 'WWWWWKRRRRRR', '.....K......',
       'DBBBBBBBBBBD', '.BBBBBBBBBB.', '..DDDDDDDD..', 'L..L....L..L'], [
@@ -1400,31 +1405,32 @@ try { if (localStorage.getItem('aventruffiers-mode') === '3d') setMode('3d'); } 
     const ids = heroes.map(h => h.id).filter(id => S.heroes?.[id]), id = ids[Math.floor(Math.random() * ids.length)] || 'quentin', s = S.heroes?.[id] || home();
     const p = near(s.x, s.y + 4, 55, (x, y) => ONLAND(x, y) && Math.hypot(x - s.x, y - s.y) > 18); return p && pathOk(c, p, ONLAND) ? p : near(s.x, s.y + 4, 55, ONLAND);
   };
-  const s0 = S.heroes?.quentin || home(), d0 = near(s0.x + 30, s0.y + 10, 40, ONLAND) || { x: s0.x + 30, y: s0.y + 10 };
-  add('chien', 1.15, d0.x, d0.y, { speed: 34, pick: dogTarget, waitMin: .6, waitMax: 3, step: .12 });
+  const s0 = S.heroes?.quentin || home();
+  [['chien', 30, 10], ['chien', -35, 20], ['shiba', 10, 40]].forEach(([k, ox, oy], i) => { const d = near(s0.x + ox, s0.y + oy, 40, ONLAND) || { x: s0.x + ox, y: s0.y + oy };
+    add(k, 1.38, d.x, d.y, { speed: 32 + i * 4, pick: dogTarget, waitMin: .6, waitMax: 3, step: .12 }); });
   // Voiliers au large
-  [[1012, 790], [1180, 880], [640, 930], [1460, 620], [380, 960]].forEach(([x, y]) => {
+  [[1012, 790], [1180, 880], [640, 930], [1460, 620], [380, 960], [1320, 760]].forEach(([x, y]) => {
     const p = water(x, y) ? { x, y } : near(x, y, 160, water); if (!p) return;
-    add('voilier', 1.25, p.x, p.y, { speed: 7, pick: c => { const t = near(c.x, c.y, 130, water); return t && pathOk(c, t, water) ? t : null; }, waitMin: 1, waitMax: 6, step: .55, bob: true, sink: 2 });
+    add('voilier', 1.5, p.x, p.y, { speed: 7, pick: c => { const t = near(c.x, c.y, 130, water); return t && pathOk(c, t, water) ? t : null; }, waitMin: 1, waitMax: 6, step: .55, bob: true, sink: 2 });
   });
   // Chevaux sauvages et chèvres de l'Estérel
   const herd = (kind, px, cx, cy, r, n, speed) => { for (let i = 0; i < n; i++) {
     const p = near(cx, cy, r, ONLAND); if (!p) continue; const v = (VAR[kind] || [{}])[i % (VAR[kind] || [{}]).length];
     add(kind, px, p.x, p.y, { v, speed, pick: c => { const t = near(cx, cy, r, ONLAND); return t && pathOk(c, t, ONLAND) ? t : null; }, waitMin: 2, waitMax: 9, step: .2 });
   } };
-  herd('cheval', 1.15, 720, 270, 70, 3, 11);
+  herd('cheval', 1.38, 720, 270, 80, 4, 11);
   const pk = id => byId[id] || { x: 0, y: 0 };
-  herd('chevre', 1.05, pk('vinaigre').x + 20, pk('vinaigre').y + 30, 45, 1, 6);
-  herd('chevre', 1.05, pk('ours').x - 20, pk('ours').y + 30, 45, 2, 6);
-  herd('chevre', 1.05, pk('caproux').x - 25, pk('caproux').y + 15, 40, 2, 6);
-  herd('chevre', 1.05, pk('rastel').x + 10, pk('rastel').y - 25, 35, 1, 6);
+  herd('chevre', 1.26, pk('vinaigre').x + 20, pk('vinaigre').y + 30, 45, 2, 6);
+  herd('chevre', 1.26, pk('ours').x - 20, pk('ours').y + 30, 45, 2, 6);
+  herd('chevre', 1.26, pk('caproux').x - 25, pk('caproux').y + 15, 40, 2, 6);
+  herd('chevre', 1.26, pk('rastel').x + 10, pk('rastel').y - 25, 35, 2, 6);
 
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   let last = 0;
   const tick = t => {
     requestAnimationFrame(tick);
     const dt = Math.min(.1, (t - last) / 1000 || 0); last = t;
-    if (mode === '3d' || document.hidden || still.matches) return;
+    if (document.hidden || still.matches) return;
     for (const c of crit) {
       const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
       if (c.wait > 0 || d < .5) {
@@ -1439,6 +1445,17 @@ try { if (localStorage.getItem('aventruffiers-mode') === '3d') setMode('3d'); } 
     }
   };
   requestAnimationFrame(tick);
+  // Les mêmes bêtes sur le relief 3D : sprites pixel art face caméra, posés sur le terrain
+  const TX = {}, K3 = 1.5;
+  const tex = url => TX[url] ??= (() => { const t = new THREE.TextureLoader().load(url); t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.encoding = THREE.sRGBEncoding; return t; })();
+  CRIT_SYNC = () => {
+    if (!SCENE3D) return;
+    for (const c of crit) {
+      if (!c.s3) { c.s3 = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex(c.sp.img[c.dir][c.fr]), alphaTest: .5, fog: true })); c.s3.center.set(.5, 0); c.s3.scale.set(c.sp.w * c.px * K3, c.sp.h * c.px * K3, 1); SCENE3D.add(c.s3); c.k3 = ''; }
+      const k = c.dir + ':' + c.fr; if (k !== c.k3) { c.k3 = k; c.s3.material.map = tex(c.sp.img[c.dir][c.fr]); }
+      c.s3.position.set(c.x, Math.max(-1.5, elev(c.x, c.y)) + (c.bob ? -2.5 : 2), c.y);
+    }
+  };
 }
 }
 </script>
