@@ -676,7 +676,7 @@ const fresh = () => ({
 });
 let S;
 try { S = window.claude?.hot?.data?.S || JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch { S = fresh(); }
-const fill = () => heroes.forEach(h => { const x = S.heroes[h.id]; x.title ??= h.title; x.frame ??= 'simple'; x.avatar ??= null; x.owned ??= []; x.evOwned ??= []; x.ev ??= {}; }); S.admin ??= {}; S.admin.riddles ??= []; S.admin.bounties ??= []; S.admin.evq ??= {}; S.admin.daily ??= { mode: 'mixte', min: 10, max: 40 };
+const fill = () => { S.heroes ??= {}; S.missions ??= []; S.done ??= []; S.next ??= 1; heroes.forEach(h => { const x = S.heroes[h.id] ??= { xp: 0, ...home() }; x.xp ??= 0; x.title ??= h.title; x.frame ??= 'simple'; x.avatar ??= null; x.owned ??= []; x.evOwned ??= []; x.ev ??= {}; }); S.admin ??= {}; S.admin.riddles ??= []; S.admin.bounties ??= []; S.admin.evq ??= {}; S.admin.daily ??= { mode: 'mixte', min: 10, max: 40 }; };
 fill();
 let ui = window.claude?.hot?.data?.ui || { view: 'list' };
 const save = () => { if (CLOUD.on) return CLOUD.push?.(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
@@ -925,7 +925,7 @@ svg.addEventListener('pointercancel', () => { drag = null; svg.classList.remove(
 svg.addEventListener('keydown', e => { const t = e.target.closest('[data-p],[data-m]'); if (!t || (e.key !== 'Enter' && e.key !== ' ')) return; e.preventDefault(); if (t.dataset.m) showMission(+t.dataset.m); else showPlace(t.dataset.p); });
 const ro = new ResizeObserver(() => { vb.h = vb.w * ratio(); if (vb.h > 1000 || vb.w > 1600) fit(); else setVB(); }); ro.observe(svg);
 
-function renderAll() { renderPanel(); drawMissions(); drawTokens(); moveTokens(); G?.update(); renderMobile(); renderGate(); renderDaily(); }
+function renderAll() { for (const f of [renderPanel, drawMissions, drawTokens, moveTokens, () => G?.update(), renderMobile, renderGate, renderDaily]) { try { f(); } catch (e) { console.error(e); } } }
 // ---------- Relief 3D (au choix avec la carte 2D) ----------
 const wrap = $('wrap');
 let mode = '2d', G = null;
