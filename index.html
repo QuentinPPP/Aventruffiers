@@ -264,6 +264,7 @@ button.tag{pointer-events:auto;background:none;border:0;min-height:0;padding:2px
 .gatebox .gbtn{width:100%;justify-content:center;min-height:50px;background:#fffaf0;border:1px solid #8a6a2c;box-shadow:0 2px 0 #8a6a2c}
 .gatebox .ghost{width:100%;margin-top:8px;background:none;border:0;color:#5a4220;font:italic 16px Alegreya,serif;text-decoration:underline;min-height:44px}
 .gatebox .claim button{min-height:50px;font-size:17px}
+.gatebox .err{margin:12px 0 0;padding:8px 10px;background:#7a1414;color:#fbe9c0;border-radius:4px;font-size:14px}
 .gatebox .small{font-size:13px;color:#6b5634;margin:10px 0 0}
 @media (prefers-reduced-motion:reduce){#gate,.leaf{transition:none}.flame{animation:none}}
 </style>
@@ -299,7 +300,7 @@ button.tag{pointer-events:auto;background:none;border:0;min-height:0;padding:2px
   <nav class="tabbar" role="tablist" aria-label="Menu du jeu"><button role="tab" data-mt="carte" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" stroke="currentColor" stroke-width="1.2" opacity=".7"/><path d="M11.5 10.5l2 2m0-2l-2 2" stroke="currentColor" stroke-width="1.6"/></svg><span>Carte</span></button><button role="tab" data-mt="compagnie" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8.5 11h7M12 7.5v9" stroke="currentColor" stroke-width="1.6"/></svg><span>Compagnie</span></button><button role="tab" data-mt="quetes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h11a2 2 0 012 2v1h-3M6 4a2 2 0 00-2 2v1h3M6 4a2 2 0 012 2v12a2 2 0 002 2h8a2 2 0 002-2v-1H10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M11 9h5M11 12h5M11 15h3" stroke="currentColor" stroke-width="1.4"/></svg><span>Quêtes</span></button><button role="tab" data-mt="fetes" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Fêtes</span></button></nav>
 </div>
 <div id="gate" role="dialog" aria-modal="true" aria-labelledby="gate-t">
-  <h1 id="gate-t">Les Aventruffiers</h1><p class="sub">Saint-Raphaël &amp; Agay</p>
+  <h1 id="gate-t">Les Aventruffiers</h1>
   <div class="facade"><svg viewBox="0 0 300 340" aria-hidden="true">
 <defs><filter id="gblur" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="9"/></filter>
 <clipPath id="wallclip"><path d="M0,40 Q150,-6 300,40 V340 H0Z"/></clipPath></defs>
@@ -1021,7 +1022,7 @@ function authHTML() {
     const local = S; let unsub = null, pushT;
     // première partie commune : on part de zéro, sans les quêtes d'exemple
     const blank = () => ({ heroes: Object.fromEntries(heroes.map(h => [h.id, { xp: 0, ...home() }])), missions: [], done: [], next: 1 });
-    CLOUD.login = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => { if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') toast(e.code === 'auth/popup-blocked' ? 'Fenêtre bloquée : ouvrez le site dans Chrome' : 'Connexion impossible'); });
+    CLOUD.login = () => { CLOUD.err = null; CLOUD.busy = true; renderGate(); A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => { CLOUD.err = e.code || String(e); if (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request') CLOUD.err = null; else toast('Connexion impossible'); }).finally(() => { CLOUD.busy = false; renderGate(); }); };
     CLOUD.logout = () => A.signOut(auth);
     CLOUD.claim = id => { if (CLOUD.user && !Object.values(CLOUD.membres).includes(id)) F.setDoc(ref, { membres: { [CLOUD.user.uid]: id } }, { merge: true }).catch(() => toast('Choix refusé')); };
     CLOUD.push = () => { if (!CLOUD.on) return; clearTimeout(pushT); pushT = setTimeout(() => F.setDoc(ref, { S: JSON.stringify(S), maj: Date.now() }, { merge: true }).catch(() => toast('Sauvegarde refusée')), 250); };
@@ -1037,7 +1038,7 @@ function authHTML() {
         renderAll();
       }, () => { CLOUD.denied = true; renderAll(); });
     });
-  } catch { CLOUD.fail = true; renderAll(); }
+  } catch (e) { CLOUD.fail = true; CLOUD.err = 'chargement de Firebase (' + (e?.message || e) + ')'; renderAll(); }
 })();
 
 // ---------- Entrée de l'auberge : on se connecte avant d'accéder à la carte ----------
@@ -1061,6 +1062,9 @@ function renderGate() {
   else if (!CLOUD.on) h = `<p>Le tavernier vous reconnaît, ${esc((u.displayName || '').split(' ')[0])}… il cherche la clé.</p>`;
   else if (!CLOUD.membres[u.uid]) { const taken = Object.values(CLOUD.membres); h = `<p>Bienvenue ${esc((u.displayName || '').split(' ')[0])} ! Pour le registre : quel héros es-tu ?</p><div class="claim">${PLAYERS.map(id => `<button data-claim="${id}" style="background:${H[id].c}"${taken.includes(id) ? ' disabled' : ''}>${H[id].name}</button>`).join('')}</div>`; }
   else { h = `<p>Entre, ${H[CLOUD.membres[u.uid]].name} ! La compagnie t'attend.</p>`; box.innerHTML = h; openGate(); return; }
+  const ERR = { 'auth/unauthorized-domain': "Firebase refuse ce site : ajoute quentinppp.github.io dans Authentication, onglet Paramètres, Domaines autorisés.", 'auth/operation-not-allowed': "La connexion Google n'est pas activée dans Firebase : Authentication, Mode de connexion, Google.", 'auth/popup-blocked': 'La fenêtre Google a été bloquée : ouvre le site directement dans Chrome.', 'auth/network-request-failed': 'Pas de réseau : réessaie dans un instant.', 'auth/internal-error': 'Google a eu un souci : réessaie.' };
+  if (CLOUD.busy) h = '<p>Une fenêtre Google s\'ouvre : choisis ton compte…</p>' + h.replace(/<p>[^]*?<\/p>/, '');
+  if (CLOUD.err) h += `<p class="err">${esc(ERR[CLOUD.err] || 'Erreur : ' + CLOUD.err)}</p>`;
   box.innerHTML = h;
 }
 gate.addEventListener('click', e => {
