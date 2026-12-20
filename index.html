@@ -1319,7 +1319,7 @@ panel.addEventListener('change', e => {
 // Un modèle EmailJS par héros, avec son adresse écrite dans le modèle lui-même :
 // ce fichier public ne contient aucune adresse, et personne ne peut écrire à quelqu'un d'autre.
 const SITE = 'https://quentinppp.github.io/Aventruffiers/';
-const EMAILJS = { service: '', key: '', templates: { quentin: '', lea: '' } };
+const EMAILJS = { service: 'service_8axtebf', key: 'gFgZqAQmRvTfsunMc', templates: { quentin: 'template_woop4nd', lea: 'template_paxgev9' } };
 const NOTIF_ON = !!(EMAILJS.service && EMAILJS.key);
 function notify(hid, title, message) {
   const tpl = EMAILJS.templates[hid]; if (!NOTIF_ON || !CLOUD.on || !tpl) return;
