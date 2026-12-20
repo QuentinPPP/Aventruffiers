@@ -350,6 +350,7 @@ button.tag{pointer-events:auto;background:none;border:0;min-height:0;padding:2px
       </defs>
       <rect x="-3000" y="-3000" width="8000" height="8000" fill="#1c2727"/>
       <image id="terrain" x="0" y="0" width="1600" height="1000" preserveAspectRatio="none"/>
+      <g id="critters" pointer-events="none" aria-hidden="true"></g>
       <g id="labels" pointer-events="none" filter="url(#shadow)"></g>
       <g id="places"></g>
       <g id="missions"></g>
@@ -804,7 +805,7 @@ function renderPanel() {
     const m = ui.mail;
     h += `<h2>Quête confiée</h2><p>Le point est posé sur la carte. Voici l'email que ${esc(H[m.hero].name)} reçoit :</p>
       <div class="mail">${esc(mailText(m))}</div>
-      <p class="muted">${NOTIF_ON && CLOUD.on && EMAILJS.templates[m.hero] ? `Cet email vient de partir chez ${esc(H[m.hero].name)}.` : CLOUD.on ? `${esc(H[m.hero].name)} ne reçoit pas encore d'email de quête.` : 'Partie d\'exemple : aucun email n\'est envoyé.'}</p>
+      <p class="muted">${NOTIF_ON && CLOUD.on && EMAILJS.templates[m.hero] && myHero() && spouseOf(myHero()) === m.hero ? `Cet email vient de partir chez ${esc(H[m.hero].name)}.` : CLOUD.on ? `Pas d'email pour celle-ci : seules les quêtes confiées par son conjoint en envoient un.` : 'Partie d\'exemple : aucun email n\'est envoyé.'}</p>
       <div class="row"><button id="m-copy">Copier le texte</button><button class="go" id="m-ok">Retour</button></div>`;
   } else {
     h += `<section data-sec="compagnie">${authHTML()}<h2>Personnages</h2>` + heroes.map(hh => {
@@ -1300,10 +1301,10 @@ panel.addEventListener('click', e => {
   if (t.dataset.ra) { if (lockHit()) return; const [rid, hid] = t.dataset.ra.split('|'), r = S.admin.riddles.find(x => x.id === rid); if (!r) return; const ans = $('ra-' + rid).value; if (!ans.trim()) return; if (!goodAnswer(ans, r.a)) { toast('Ce n\'est pas ça…'); return; } r.solved = { ...(r.solved || {}), [hid]: Date.now() }; const lv = award(hid, r.xp, `Énigme résolue : ${r.q.slice(0, 40)}${r.q.length > 40 ? '…' : ''}`); toast(`Bravo ${H[hid].name} ! +${r.xp} XP.${lv}`); return; }
   if (!isAdmin()) return;
   const [act, a, b] = t.dataset.adm.split('|'), uid = () => Math.random().toString(36).slice(2, 9);
-  if (act === 'riddle') { if (!v('adm-rq') || !v('adm-ra')) return toast('Il faut une énigme et sa réponse'); S.admin.riddles.unshift({ id: uid(), q: v('adm-rq'), a: v('adm-ra'), hint: v('adm-rh'), xp: +v('adm-rx'), solved: {} }); toast('Énigme ajoutée'); notifyAll('Une énigme t\'attend !', S.admin.riddles[0].q + ` (${S.admin.riddles[0].xp} XP)`, 'owl'); }
+  if (act === 'riddle') { if (!v('adm-rq') || !v('adm-ra')) return toast('Il faut une énigme et sa réponse'); S.admin.riddles.unshift({ id: uid(), q: v('adm-rq'), a: v('adm-ra'), hint: v('adm-rh'), xp: +v('adm-rx'), solved: {} }); toast('Énigme ajoutée'); }
   if (act === 'delr') S.admin.riddles = S.admin.riddles.filter(r => r.id !== a);
   if (act === 'random') { const [ti, de, pl] = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)]; $('adm-bt').value = ti; $('adm-bd').value = de; $('adm-bp').value = pl; return; }
-  if (act === 'bounty') { if (!v('adm-bt')) return toast('Il faut un titre'); S.admin.bounties.unshift({ id: uid(), title: v('adm-bt'), desc: v('adm-bd'), xp: +v('adm-bx'), place: v('adm-bp'), until: Date.now() + v('adm-bj') * 864e5 }); toast('Événement lancé !'); notifyAll('Événement : ' + S.admin.bounties[0].title, (S.admin.bounties[0].desc || '') + ` · ${S.admin.bounties[0].xp} XP au premier qui s'en charge`, 'dragon'); }
+  if (act === 'bounty') { if (!v('adm-bt')) return toast('Il faut un titre'); S.admin.bounties.unshift({ id: uid(), title: v('adm-bt'), desc: v('adm-bd'), xp: +v('adm-bx'), place: v('adm-bp'), until: Date.now() + v('adm-bj') * 864e5 }); toast('Événement lancé !'); }
   if (act === 'delb') S.admin.bounties = S.admin.bounties.filter(x => x.id !== a);
   if (act === 'evq') { if (!v('adm-et')) return toast('Il faut un titre'); const ev = v('adm-ev'); (S.admin.evq[ev] ??= []).push([v('adm-et'), +v('adm-ex'), v('adm-ep')]); toast('Quête ajoutée à la fête'); }
   if (act === 'dele') S.admin.evq[a].splice(+b, 1);
@@ -1326,8 +1327,8 @@ function notify(hid, title, message) {
   fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: EMAILJS.service, template_id: tpl, user_id: EMAILJS.key, template_params: { hero: H[hid].name, title, message, link: SITE } }) })
     .then(r => { if (!r.ok) throw r.status; }).catch(e => toast('Email non envoyé (' + e + ')'));
 }
-const notifyMission = m => notify(m.hero, `Nouvelle quête : ${m.title}`, `Oyez, ${H[m.hero].name} ! Une quête t'est confiée : ${m.title}.\n${m.desc ? m.desc + '\n' : ''}Lieu : ${placeName(m)}${m.place && byId[m.place]?.real ? ' (' + byId[m.place].real + ')' : ''}\nRécompense : ${m.xp} XP.\n\nQuand c'est fait, ouvre la carte, touche le point de la quête et choisis « Quête terminée ».`);
-const notifyAll = (title, message) => PLAYERS.forEach(id => id !== myHero() && notify(id, title, message));
+const spouseOf = id => id === 'quentin' ? 'lea' : id === 'lea' ? 'quentin' : null;
+const notifyMission = m => myHero() && spouseOf(myHero()) === m.hero && notify(m.hero, `Nouvelle quête : ${m.title}`, `Oyez, ${H[m.hero].name} ! Une quête t'est confiée : ${m.title}.\n${m.desc ? m.desc + '\n' : ''}Lieu : ${placeName(m)}${m.place && byId[m.place]?.real ? ' (' + byId[m.place].real + ')' : ''}\nRécompense : ${m.xp} XP.\n\nQuand c'est fait, ouvre la carte, touche le point de la quête et choisis « Quête terminée ».`);
 function notifHTML(me) {
   if (!NOTIF_ON) return '';
   return EMAILJS.templates[me] ? `<div class="auth notif"><p><b>Notifications de quêtes</b> : chaque nouvelle quête t'arrive par email.</p><button data-ntest>Envoyer un email de test</button></div>` : '';
@@ -1346,6 +1347,99 @@ panel.addEventListener('click', async e => {
 
 fit(); renderAll();
 try { if (localStorage.getItem('aventruffiers-mode') === '3d') setMode('3d'); } catch {}
+// ---------- Petites bêtes et voiliers en pixel art 8-bit (décor de la carte 2D) ----------
+{
+  const layer = $('critters'), NS = 'http://www.w3.org/2000/svg';
+  const SPR = {
+    chien: { pal: { K: '#151515', W: '#f3efe6', E: '#c8902a', P: '#e0707a' }, f: [[
+      '...........KK.K.', '..........KKKKK.', '..........KEWKK.', 'W.........KWWWWK', 'KK.......KKWWWW.', '.KK.....KKWWWP..',
+      '.KKKKKKKKKWWW...', '..KKKKKKKKWW....', '..KKKKKKKKW.....', '..WK.KW..KW.W...', '..W..W...W..W...'], [
+      '...........KK.K.', '..........KKKKK.', '..........KEWKK.', 'W.........KWWWWK', 'KK.......KKWWWW.', '.KK.....KKWWWP..',
+      '.KKKKKKKKKWWW...', '..KKKKKKKKWW....', '..KKKKKKKKW.....', '...KW.K..KWW....', '...W..W..W..W...']] },
+    voilier: { pal: { K: '#3b2a1a', R: '#b8352a', W: '#efe6cf', B: '#6b4423', D: '#3f2814', L: '#9fd0e0' }, f: [[
+      '.....K......', '.....KR.....', '....WKRR....', '...WWKRRR...', '..WWWKRRRR..', '.WWWWKRRRRR.', 'WWWWWKRRRRRR', '.....K......',
+      'DBBBBBBBBBBD', '.BBBBBBBBBB.', '..DDDDDDDD..', 'L..L....L..L'], [
+      '.....K......', '.....KR.....', '....WKRR....', '...WWKRRR...', '..WWWKRRRR..', '.WWWWKRRRRR.', 'WWWWWKRRRRRR', '.....K......',
+      'DBBBBBBBBBBD', '.BBBBBBBBBB.', '..DDDDDDDD..', '.L..L..L..L.']] },
+    cheval: { pal: { H: '#8a5a2a', M: '#2e1c0e', K: '#111', E: '#111' }, f: [[
+      '............HH..', '...........MHHH.', '..........MMHHHH', '..........MHH.HK', '.M.......MHH....', 'MM.HHHHHHHHH....',
+      'M.HHHHHHHHHH....', '..HHHHHHHHHH....', '..HH.H...HH.H...', '..H..H...H..H...', '..K..K...K..K...'], [
+      '............HH..', '...........MHHH.', '..........MMHHHH', '..........MHH.HK', '.M.......MHH....', 'MM.HHHHHHHHH....',
+      'M.HHHHHHHHHH....', '..HHHHHHHHHH....', '...HH.....HHH...', '...H.H....H.H...', '...K.K....K.K...']] },
+    chevre: { pal: { W: '#ece6d6', G: '#8d8a84', E: '#222', K: '#3a3a3a', B: '#bdb5a2' }, f: [[
+      '........G.G.', '.........GG.', '........WWWW', '........WWEW', '..W.....WWB.', '.WWWWWWWWWB.', '..WWWWWWWW..', '..WWWWWWW...', '..W.W..W.W..', '..K.K..K.K..'], [
+      '........G.G.', '.........GG.', '........WWWW', '........WWEW', '..W.....WWB.', '.WWWWWWWWWB.', '..WWWWWWWW..', '..WWWWWWW...', '...WW...WW..', '...KK...KK..']] }
+  };
+  const VAR = { cheval: [{}, { H: '#2a221d', M: '#0d0a08' }, { H: '#cfc6b8', M: '#7a7066' }], chevre: [{}, { W: '#8b6a45', B: '#5e4630' }, {}, { W: '#d8d0c0' }] };
+  const bake = (rows, pal, flip) => {
+    const w = rows[0].length, h = rows.length, k = 4, c = document.createElement('canvas'); c.width = w * k; c.height = h * k;
+    const g = c.getContext('2d');
+    rows.forEach((r, y) => [...r].forEach((ch, x) => { if (pal[ch]) { g.fillStyle = pal[ch]; g.fillRect((flip ? w - 1 - x : x) * k, y * k, k, k); } }));
+    return c.toDataURL();
+  };
+  const sprite = (kind, v = {}) => { const s = SPR[kind], pal = { ...s.pal, ...v }; return { w: s.f[0][0].length, h: s.f[0].length, img: [false, true].map(fl => s.f.map(r => bake(r, pal, fl))) }; };
+  const inMap = (x, y) => x > 20 && x < 1580 && y > 20 && y < 980;
+  const water = (x, y) => inMap(x, y) && !onLand(x, y) && !onLand(x + 8, y) && !onLand(x - 8, y) && !onLand(x, y + 6) && !onLand(x, y - 8);
+  const pathOk = (a, b, ok) => { for (let i = 1; i <= 8; i++) { const t = i / 8; if (!ok(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false; } return true; };
+  const near = (x, y, r, ok) => { for (let i = 0; i < 60; i++) { const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * r, p = { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d }; if (ok(p.x, p.y)) return p; } return null; };
+  const ONLAND = (x, y) => inMap(x, y) && onLand(x, y) && onLand(x, y + 3);
+  const crit = [];
+  const add = (kind, px, x, y, o) => {
+    const sp = sprite(kind, o.v), g = document.createElementNS(NS, 'g'), im = document.createElementNS(NS, 'image');
+    im.setAttribute('width', sp.w * px); im.setAttribute('height', sp.h * px); im.setAttribute('x', -sp.w * px / 2); im.setAttribute('y', -sp.h * px + (o.sink || 0));
+    im.setAttribute('preserveAspectRatio', 'none'); im.style.imageRendering = 'pixelated'; g.appendChild(im); layer.appendChild(g);
+    const c = { kind, sp, px, g, im, x, y, tx: x, ty: y, dir: Math.random() < .5 ? 1 : 0, fr: 0, ft: 0, wait: Math.random() * 3, key: '', ...o };
+    crit.push(c); draw(c); return c;
+  };
+  const draw = c => {
+    const k = c.dir + ':' + c.fr; if (k !== c.key) { c.key = k; c.im.setAttribute('href', c.sp.img[c.dir][c.fr]); }
+    const q = c.px; c.g.setAttribute('transform', `translate(${Math.round(c.x / q) * q} ${Math.round(c.y / q) * q})`);
+  };
+  // Le border collie suit la compagnie : il rôde autour d'un des héros
+  const dogTarget = c => {
+    const ids = heroes.map(h => h.id).filter(id => S.heroes?.[id]), id = ids[Math.floor(Math.random() * ids.length)] || 'quentin', s = S.heroes?.[id] || home();
+    const p = near(s.x, s.y + 4, 55, (x, y) => ONLAND(x, y) && Math.hypot(x - s.x, y - s.y) > 18); return p && pathOk(c, p, ONLAND) ? p : near(s.x, s.y + 4, 55, ONLAND);
+  };
+  const s0 = S.heroes?.quentin || home(), d0 = near(s0.x + 30, s0.y + 10, 40, ONLAND) || { x: s0.x + 30, y: s0.y + 10 };
+  add('chien', 1.15, d0.x, d0.y, { speed: 34, pick: dogTarget, waitMin: .6, waitMax: 3, step: .12 });
+  // Voiliers au large
+  [[1012, 790], [1180, 880], [640, 930], [1460, 620], [380, 960]].forEach(([x, y]) => {
+    const p = water(x, y) ? { x, y } : near(x, y, 160, water); if (!p) return;
+    add('voilier', 1.25, p.x, p.y, { speed: 7, pick: c => { const t = near(c.x, c.y, 130, water); return t && pathOk(c, t, water) ? t : null; }, waitMin: 1, waitMax: 6, step: .55, bob: true, sink: 2 });
+  });
+  // Chevaux sauvages et chèvres de l'Estérel
+  const herd = (kind, px, cx, cy, r, n, speed) => { for (let i = 0; i < n; i++) {
+    const p = near(cx, cy, r, ONLAND); if (!p) continue; const v = (VAR[kind] || [{}])[i % (VAR[kind] || [{}]).length];
+    add(kind, px, p.x, p.y, { v, speed, pick: c => { const t = near(cx, cy, r, ONLAND); return t && pathOk(c, t, ONLAND) ? t : null; }, waitMin: 2, waitMax: 9, step: .2 });
+  } };
+  herd('cheval', 1.15, 720, 270, 70, 3, 11);
+  const pk = id => byId[id] || { x: 0, y: 0 };
+  herd('chevre', 1.05, pk('vinaigre').x + 20, pk('vinaigre').y + 30, 45, 1, 6);
+  herd('chevre', 1.05, pk('ours').x - 20, pk('ours').y + 30, 45, 2, 6);
+  herd('chevre', 1.05, pk('caproux').x - 25, pk('caproux').y + 15, 40, 2, 6);
+  herd('chevre', 1.05, pk('rastel').x + 10, pk('rastel').y - 25, 35, 1, 6);
+
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let last = 0;
+  const tick = t => {
+    requestAnimationFrame(tick);
+    const dt = Math.min(.1, (t - last) / 1000 || 0); last = t;
+    if (mode === '3d' || document.hidden || still.matches) return;
+    for (const c of crit) {
+      const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
+      if (c.wait > 0 || d < .5) {
+        if (c.wait > 0) c.wait -= dt; else { c.wait = c.waitMin + Math.random() * (c.waitMax - c.waitMin); }
+        if (c.wait <= 0) { const p = c.pick(c); if (p) { c.tx = p.x; c.ty = p.y; } else c.wait = 1; }
+        if (!c.bob) c.fr = 0;
+      } else {
+        const m = Math.min(d, c.speed * dt); c.x += dx / d * m; c.y += dy / d * m; if (Math.abs(dx) > .3) c.dir = dx < 0 ? 1 : 0;
+      }
+      if (c.bob || (d >= .5 && c.wait <= 0)) { c.ft += dt; if (c.ft > c.step) { c.ft = 0; c.fr ^= 1; } }
+      draw(c);
+    }
+  };
+  requestAnimationFrame(tick);
+}
 }
 </script>
 </body>
