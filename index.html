@@ -802,9 +802,9 @@ function renderPanel() {
     h += `<div class="row"><button class="go" id="rw-ok">Retour</button></div>`;
   } else if (ui.view === 'mail') {
     const m = ui.mail;
-    h += `<h2>Quête confiée</h2><p>Le point est posé sur la carte. Voici le message que ${esc(H[m.hero].name)} reçoit :</p>
+    h += `<h2>Quête confiée</h2><p>Le point est posé sur la carte. Voici l'email que ${esc(H[m.hero].name)} reçoit :</p>
       <div class="mail">${esc(mailText(m))}</div>
-      <p class="muted">${NOTIF_ON && CLOUD.on && S.topics?.[m.hero] ? `Une notification est partie sur le téléphone de ${esc(H[m.hero].name)}.` : CLOUD.on ? `${esc(H[m.hero].name)} n'a pas encore de notifications : elles s'activent à sa première connexion.` : 'Partie d\'exemple : aucune notification n\'est envoyée.'}</p>
+      <p class="muted">${NOTIF_ON && CLOUD.on && EMAILJS.templates[m.hero] ? `Cet email vient de partir chez ${esc(H[m.hero].name)}.` : CLOUD.on ? `${esc(H[m.hero].name)} ne reçoit pas encore d'email de quête.` : 'Partie d\'exemple : aucun email n\'est envoyé.'}</p>
       <div class="row"><button id="m-copy">Copier le texte</button><button class="go" id="m-ok">Retour</button></div>`;
   } else {
     h += `<section data-sec="compagnie">${authHTML()}<h2>Personnages</h2>` + heroes.map(hh => {
@@ -1108,7 +1108,7 @@ function authHTML() {
         clearTimeout(CLOUD.t); CLOUD.slow = false;
         CLOUD.on = true; CLOUD.membres = d.membres || {};
         if (d.S && !snap.metadata.hasPendingWrites) { try { S = JSON.parse(d.S); fill(); } catch {} }
-        const me = CLOUD.membres[u.uid]; if (me && !snap.metadata.hasPendingWrites) { S.topics ??= {}; if (!S.topics[me]) { S.topics[me] = 'aventruffiers-' + me + '-' + crypto.getRandomValues(new Uint32Array(2)).reduce((a, n) => a + n.toString(36), ''); setTimeout(save, 0); } setTimeout(() => announce(me), 2500); }
+        const me = CLOUD.membres[u.uid]; if (me && !snap.metadata.hasPendingWrites) setTimeout(() => announce(me), 2500);
         renderAll();
       }, e => { CLOUD.denied = true; CLOUD.err = e.code === 'permission-denied' ? null : 'lecture : ' + (e.code || e.message); renderAll(); });
       CLOUD.t = setTimeout(() => { if (CLOUD.on || CLOUD.user !== u) return; CLOUD.slow = true; renderAll(); F.getDocFromServer(ref).then(x => { CLOUD.err = x.exists() ? 'la base répond mais la partie ne se charge pas' : 'la base répond, partie vide'; renderAll(); }).catch(e => { CLOUD.err = 'base de données : ' + (e.code || e.message); renderAll(); }); }, 7000);
@@ -1315,21 +1315,22 @@ panel.addEventListener('change', e => {
   if (id === 'adm-mode' || id === 'adm-min' || id === 'adm-max') { const c = S.admin.daily; c.mode = $('adm-mode').value; c.min = Math.max(1, +$('adm-min').value || 10); c.max = Math.max(c.min, +$('adm-max').value || 40); save(); renderAll(); toast('Quête du jour réglée'); }
 });
 
-// ---------- Notifications sur le téléphone (ntfy) ----------
-// Chaque héros a un canal secret, gardé dans la partie Firebase (jamais dans ce fichier public).
+// ---------- Notifications de quêtes par email (EmailJS) ----------
+// Un modèle EmailJS par héros, avec son adresse écrite dans le modèle lui-même :
+// ce fichier public ne contient aucune adresse, et personne ne peut écrire à quelqu'un d'autre.
 const SITE = 'https://quentinppp.github.io/Aventruffiers/';
-// ntfy.sh refuse désormais les envois depuis une page web : en attente d'un relais.
-const NOTIF_ON = false;
-function notify(hid, title, message, tag = 'crossed_swords') {
-  const topic = NOTIF_ON && CLOUD.on && S.topics?.[hid]; if (!topic) return;
-  // corps JSON envoyé à la racine de ntfy : requête simple, sans en-tête particulier
-  fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify({ topic, title, message, tags: [tag], click: SITE, priority: 4 }) }).catch(() => {});
+const EMAILJS = { service: '', key: '', templates: { quentin: '', lea: '' } };
+const NOTIF_ON = !!(EMAILJS.service && EMAILJS.key);
+function notify(hid, title, message) {
+  const tpl = EMAILJS.templates[hid]; if (!NOTIF_ON || !CLOUD.on || !tpl) return;
+  fetch('https://api.emailjs.com/api/v1.0/email/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ service_id: EMAILJS.service, template_id: tpl, user_id: EMAILJS.key, template_params: { hero: H[hid].name, title, message, link: SITE } }) })
+    .then(r => { if (!r.ok) throw r.status; }).catch(e => toast('Email non envoyé (' + e + ')'));
 }
-const notifyMission = m => notify(m.hero, `Nouvelle quête : ${m.title}`, `${m.desc ? m.desc + '\n' : ''}Lieu : ${placeName(m)} · ${m.xp} XP`);
-const notifyAll = (title, message, tag) => PLAYERS.forEach(id => id !== myHero() && notify(id, title, message, tag));
+const notifyMission = m => notify(m.hero, `Nouvelle quête : ${m.title}`, `Oyez, ${H[m.hero].name} ! Une quête t'est confiée : ${m.title}.\n${m.desc ? m.desc + '\n' : ''}Lieu : ${placeName(m)}${m.place && byId[m.place]?.real ? ' (' + byId[m.place].real + ')' : ''}\nRécompense : ${m.xp} XP.\n\nQuand c'est fait, ouvre la carte, touche le point de la quête et choisis « Quête terminée ».`);
+const notifyAll = (title, message) => PLAYERS.forEach(id => id !== myHero() && notify(id, title, message));
 function notifHTML(me) {
-  const t = S.topics?.[me]; if (!t || !NOTIF_ON) return '';
-  return `<div class="auth notif"><p><b>Notifications de quêtes</b></p><ol><li>Installe l'appli gratuite <b>ntfy</b> (Play Store ou App Store).</li><li>Dans l'appli, touche <b>+</b> et colle ce canal secret, sans rien changer d'autre :</li></ol><code>${esc(t)}</code><div class="row"><button data-ncopy>Copier le canal</button><button data-ntest>Tester</button></div></div>`;
+  if (!NOTIF_ON) return '';
+  return EMAILJS.templates[me] ? `<div class="auth notif"><p><b>Notifications de quêtes</b> : chaque nouvelle quête t'arrive par email.</p><button data-ntest>Envoyer un email de test</button></div>` : '';
 }
 function announce(me) {
   let seen = []; try { seen = JSON.parse(localStorage.getItem('aventruffiers-vu-' + me)) || []; } catch {}
@@ -1339,7 +1340,7 @@ function announce(me) {
 }
 panel.addEventListener('click', async e => {
   const me = myHero(); if (!me) return;
-  if (e.target.closest('[data-ntest]')) { notify(me, 'Oyez, oyez !', `Les notifications de ${H[me].name} fonctionnent. Que l'aventure commence !`, 'tada'); toast('Notification de test envoyée'); }
+  if (e.target.closest('[data-ntest]')) { notify(me, 'Oyez, oyez !', `Les emails de quête de ${H[me].name} fonctionnent. Que l'aventure commence !`); toast('Email de test envoyé'); }
   if (e.target.closest('[data-ncopy]')) { try { await navigator.clipboard.writeText(S.topics[me]); toast('Canal copié'); } catch { toast('Copie refusée : sélectionne le texte à la main'); } }
 });
 
