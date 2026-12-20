@@ -330,6 +330,12 @@ button.tag{pointer-events:auto;background:none;border:0;min-height:0;padding:2px
   .mapwrap:has(#card.on) #dailyBtn{display:none}
 }
 @media (prefers-reduced-motion:reduce){#dailyBtn.todo,.stage.hit svg,.dmg{animation:none}}
+
+.notif code{display:block;width:100%;background:#120f0b;border:1px dashed var(--gold);padding:8px;font-size:14px;word-break:break-all;color:#f3d27a;-webkit-user-select:all;user-select:all}
+.notif .row{margin-top:8px;width:100%}
+.notif .row>*{flex:1}
+.notif a.btn{display:inline-grid;place-items:center;min-height:44px;padding:6px 10px;border:1px solid #7a6337;background:linear-gradient(#3a3020,#271f14);color:#f0e2bd;font:15px Cinzel,serif;text-decoration:none;border-radius:6px}
+.notif ol{margin:6px 0 0;padding-left:20px;font-size:14px}
 </style>
 </head>
 <body data-mt="carte">
@@ -796,9 +802,9 @@ function renderPanel() {
     h += `<div class="row"><button class="go" id="rw-ok">Retour</button></div>`;
   } else if (ui.view === 'mail') {
     const m = ui.mail;
-    h += `<h2>Quête confiée</h2><p>Le point est posé sur la carte. Voici l'email que ${esc(H[m.hero].name)} recevra :</p>
+    h += `<h2>Quête confiée</h2><p>Le point est posé sur la carte. Voici le message que ${esc(H[m.hero].name)} reçoit :</p>
       <div class="mail">${esc(mailText(m))}</div>
-      <p class="muted">Dans cette ébauche, l'email ne part pas encore : l'envoi sera branché sur le vrai site.</p>
+      <p class="muted">${CLOUD.on && S.topics?.[m.hero] ? `Une notification est partie sur le téléphone de ${esc(H[m.hero].name)}.` : CLOUD.on ? `${esc(H[m.hero].name)} n'a pas encore de notifications : elles s'activent à sa première connexion.` : 'Partie d\'exemple : aucune notification n\'est envoyée.'}</p>
       <div class="row"><button id="m-copy">Copier le texte</button><button class="go" id="m-ok">Retour</button></div>`;
   } else {
     h += `<section data-sec="compagnie">${authHTML()}<h2>Personnages</h2>` + heroes.map(hh => {
@@ -839,7 +845,7 @@ function renderPanel() {
     $('f-cancel').onclick = () => { ui = { view: 'list' }; renderAll(); };
     $('f-send').onclick = () => {
       const m = { id: S.next++, hero: ui.hero, title: (ui.title || '').trim() || 'Quête mystère', desc: (ui.desc || '').trim(), xp: (+ui.xp || 30) + (ui.explore ? 20 : 0), explore: !!ui.explore, event: ui.event || null, ...(ui.explore ? { x: 430, y: 150, place: 'inconnu' } : { x: ui.pt.x, y: ui.pt.y, place: ui.place || null }) };
-      S.missions.push(m); save(); ui = { view: 'mail', mail: m }; renderAll(); toast(`Quête confiée à ${H[m.hero].name}`);
+      S.missions.push(m); save(); notifyMission(m); ui = { view: 'mail', mail: m }; renderAll(); toast(`Quête confiée à ${H[m.hero].name}`);
     };
   }
   if ($('m-ok')) {
@@ -1078,7 +1084,7 @@ function authHTML() {
   if (!CLOUD.on) return `<div class="auth">${pic}<p>Ouverture de la partie commune…</p></div>`;
   const me = CLOUD.membres[u.uid], taken = Object.values(CLOUD.membres);
   if (!me) return `<div class="auth">${pic}<p>Bienvenue ${esc(u.displayName || '')} ! Quel héros es-tu ?</p><div class="claim">${PLAYERS.map(id => `<button data-claim="${id}" style="background:${H[id].c}"${taken.includes(id) ? ' disabled' : ''}>${H[id].name}</button>`).join('')}</div></div>`;
-  return `<div class="auth">${pic}<p>Connecté : <b>${H[me].name}</b>, ${esc(S.heroes[me].title)}. La partie est partagée avec la compagnie.</p><button data-logout>Se déconnecter</button></div>`;
+  return `<div class="auth">${pic}<p>Connecté : <b>${H[me].name}</b>, ${esc(S.heroes[me].title)}. La partie est partagée avec la compagnie.</p><button data-logout>Se déconnecter</button></div>` + notifHTML(me);
 }
 (async () => {
   try {
@@ -1102,6 +1108,7 @@ function authHTML() {
         clearTimeout(CLOUD.t); CLOUD.slow = false;
         CLOUD.on = true; CLOUD.membres = d.membres || {};
         if (d.S && !snap.metadata.hasPendingWrites) { try { S = JSON.parse(d.S); fill(); } catch {} }
+        const me = CLOUD.membres[u.uid]; if (me && !snap.metadata.hasPendingWrites) { S.topics ??= {}; if (!S.topics[me]) { S.topics[me] = 'aventruffiers-' + me + '-' + crypto.getRandomValues(new Uint32Array(2)).reduce((a, n) => a + n.toString(36), ''); setTimeout(save, 0); } setTimeout(() => announce(me), 2500); }
         renderAll();
       }, e => { CLOUD.denied = true; CLOUD.err = e.code === 'permission-denied' ? null : 'lecture : ' + (e.code || e.message); renderAll(); });
       CLOUD.t = setTimeout(() => { if (CLOUD.on || CLOUD.user !== u) return; CLOUD.slow = true; renderAll(); F.getDocFromServer(ref).then(x => { CLOUD.err = x.exists() ? 'la base répond mais la partie ne se charge pas' : 'la base répond, partie vide'; renderAll(); }).catch(e => { CLOUD.err = 'base de données : ' + (e.code || e.message); renderAll(); }); }, 7000);
@@ -1289,14 +1296,14 @@ const RANDOM_EVENTS = [['Un troll réclame un péage au Grand Comptoir', 'Faire 
 panel.addEventListener('click', e => {
   const t = e.target.closest('[data-adm],[data-ra],[data-bty]'); if (!t) return;
   const v = id => ($(id)?.value || '').trim();
-  if (t.dataset.bty) { if (lockHit()) return; const [bid, hid] = t.dataset.bty.split('|'), i = S.admin.bounties.findIndex(b => b.id === bid); if (i < 0) return; const b = S.admin.bounties.splice(i, 1)[0], p = byId[b.place] || byId.foyer; S.missions.push({ id: S.next++, hero: hid, title: b.title, desc: b.desc, xp: b.xp, x: p.x, y: p.y, place: p.id, bounty: true }); save(); renderAll(); toast(`Événement confié à ${H[hid].name}`); return; }
+  if (t.dataset.bty) { if (lockHit()) return; const [bid, hid] = t.dataset.bty.split('|'), i = S.admin.bounties.findIndex(b => b.id === bid); if (i < 0) return; const b = S.admin.bounties.splice(i, 1)[0], p = byId[b.place] || byId.foyer; const nm = { id: S.next++, hero: hid, title: b.title, desc: b.desc, xp: b.xp, x: p.x, y: p.y, place: p.id, bounty: true }; S.missions.push(nm); save(); notifyMission(nm); renderAll(); toast(`Événement confié à ${H[hid].name}`); return; }
   if (t.dataset.ra) { if (lockHit()) return; const [rid, hid] = t.dataset.ra.split('|'), r = S.admin.riddles.find(x => x.id === rid); if (!r) return; const ans = $('ra-' + rid).value; if (!ans.trim()) return; if (!goodAnswer(ans, r.a)) { toast('Ce n\'est pas ça…'); return; } r.solved = { ...(r.solved || {}), [hid]: Date.now() }; const lv = award(hid, r.xp, `Énigme résolue : ${r.q.slice(0, 40)}${r.q.length > 40 ? '…' : ''}`); toast(`Bravo ${H[hid].name} ! +${r.xp} XP.${lv}`); return; }
   if (!isAdmin()) return;
   const [act, a, b] = t.dataset.adm.split('|'), uid = () => Math.random().toString(36).slice(2, 9);
-  if (act === 'riddle') { if (!v('adm-rq') || !v('adm-ra')) return toast('Il faut une énigme et sa réponse'); S.admin.riddles.unshift({ id: uid(), q: v('adm-rq'), a: v('adm-ra'), hint: v('adm-rh'), xp: +v('adm-rx'), solved: {} }); toast('Énigme ajoutée'); }
+  if (act === 'riddle') { if (!v('adm-rq') || !v('adm-ra')) return toast('Il faut une énigme et sa réponse'); S.admin.riddles.unshift({ id: uid(), q: v('adm-rq'), a: v('adm-ra'), hint: v('adm-rh'), xp: +v('adm-rx'), solved: {} }); toast('Énigme ajoutée'); notifyAll('Une énigme t\'attend !', S.admin.riddles[0].q + ` (${S.admin.riddles[0].xp} XP)`, 'owl'); }
   if (act === 'delr') S.admin.riddles = S.admin.riddles.filter(r => r.id !== a);
   if (act === 'random') { const [ti, de, pl] = RANDOM_EVENTS[Math.floor(Math.random() * RANDOM_EVENTS.length)]; $('adm-bt').value = ti; $('adm-bd').value = de; $('adm-bp').value = pl; return; }
-  if (act === 'bounty') { if (!v('adm-bt')) return toast('Il faut un titre'); S.admin.bounties.unshift({ id: uid(), title: v('adm-bt'), desc: v('adm-bd'), xp: +v('adm-bx'), place: v('adm-bp'), until: Date.now() + v('adm-bj') * 864e5 }); toast('Événement lancé !'); }
+  if (act === 'bounty') { if (!v('adm-bt')) return toast('Il faut un titre'); S.admin.bounties.unshift({ id: uid(), title: v('adm-bt'), desc: v('adm-bd'), xp: +v('adm-bx'), place: v('adm-bp'), until: Date.now() + v('adm-bj') * 864e5 }); toast('Événement lancé !'); notifyAll('Événement : ' + S.admin.bounties[0].title, (S.admin.bounties[0].desc || '') + ` · ${S.admin.bounties[0].xp} XP au premier qui s'en charge`, 'dragon'); }
   if (act === 'delb') S.admin.bounties = S.admin.bounties.filter(x => x.id !== a);
   if (act === 'evq') { if (!v('adm-et')) return toast('Il faut un titre'); const ev = v('adm-ev'); (S.admin.evq[ev] ??= []).push([v('adm-et'), +v('adm-ex'), v('adm-ep')]); toast('Quête ajoutée à la fête'); }
   if (act === 'dele') S.admin.evq[a].splice(+b, 1);
@@ -1306,6 +1313,32 @@ panel.addEventListener('change', e => {
   if (!isAdmin()) return; const id = e.target.id;
   if (id === 'adm-ev') { ui.admEv = e.target.value; renderPanel(); return; }
   if (id === 'adm-mode' || id === 'adm-min' || id === 'adm-max') { const c = S.admin.daily; c.mode = $('adm-mode').value; c.min = Math.max(1, +$('adm-min').value || 10); c.max = Math.max(c.min, +$('adm-max').value || 40); save(); renderAll(); toast('Quête du jour réglée'); }
+});
+
+// ---------- Notifications sur le téléphone (ntfy) ----------
+// Chaque héros a un canal secret, gardé dans la partie Firebase (jamais dans ce fichier public).
+const SITE = 'https://quentinppp.github.io/Aventruffiers/';
+function notify(hid, title, message, tag = 'crossed_swords') {
+  const topic = CLOUD.on && S.topics?.[hid]; if (!topic) return;
+  // corps JSON envoyé à la racine de ntfy : requête simple, sans en-tête particulier
+  fetch('https://ntfy.sh/', { method: 'POST', body: JSON.stringify({ topic, title, message, tags: [tag], click: SITE, priority: 4 }) }).catch(() => {});
+}
+const notifyMission = m => notify(m.hero, `Nouvelle quête : ${m.title}`, `${m.desc ? m.desc + '\n' : ''}Lieu : ${placeName(m)} · ${m.xp} XP`);
+const notifyAll = (title, message, tag) => PLAYERS.forEach(id => id !== myHero() && notify(id, title, message, tag));
+function notifHTML(me) {
+  const t = S.topics?.[me]; if (!t) return '';
+  return `<div class="auth notif"><p><b>Notifications de quêtes</b></p><ol><li>Installe l'appli gratuite <b>ntfy</b> (Play Store ou App Store).</li><li>Dans l'appli, touche <b>+</b> et colle ce canal secret, sans rien changer d'autre :</li></ol><code>${esc(t)}</code><div class="row"><button data-ncopy>Copier le canal</button><button data-ntest>Tester</button></div></div>`;
+}
+function announce(me) {
+  let seen = []; try { seen = JSON.parse(localStorage.getItem('aventruffiers-vu-' + me)) || []; } catch {}
+  const fresh = S.missions.filter(m => m.hero === me && !seen.includes(m.id));
+  if (fresh.length) toast(fresh.length > 1 ? `${fresh.length} nouvelles quêtes pour toi !` : `Nouvelle quête : ${fresh[0].title}`);
+  try { localStorage.setItem('aventruffiers-vu-' + me, JSON.stringify(S.missions.filter(m => m.hero === me).map(m => m.id))); } catch {}
+}
+panel.addEventListener('click', async e => {
+  const me = myHero(); if (!me) return;
+  if (e.target.closest('[data-ntest]')) { notify(me, 'Oyez, oyez !', `Les notifications de ${H[me].name} fonctionnent. Que l'aventure commence !`, 'tada'); toast('Notification de test envoyée'); }
+  if (e.target.closest('[data-ncopy]')) { try { await navigator.clipboard.writeText(S.topics[me]); toast('Canal copié'); } catch { toast('Copie refusée : sélectionne le texte à la main'); } }
 });
 
 fit(); renderAll();
