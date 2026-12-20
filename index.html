@@ -130,7 +130,7 @@ button.tag{pointer-events:auto;background:none;border:0;min-height:0;padding:2px
 .tag.mq3 b{display:grid;place-items:center;width:22px;height:22px;margin:3px;transform:rotate(45deg);background:#16120c;border:2px solid #e2b24a;box-shadow:0 0 10px #e2b24a;font:700 14px Cinzel,serif;color:#f3d27a}
 .tag.mq3 b span{transform:rotate(-45deg)}
 .tag.mq3 i{position:absolute;right:-4px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:1.5px solid #16120c}
-.tag.hero3{margin:6px 0 0 -17px;line-height:0}
+.tag.hero3{margin:4px 0 0 -24px;line-height:0}.vik img{image-rendering:pixelated;display:block}.vf1,.vik img.vf1{display:none}body.wave .vf0,body.wave .vik img.vf0{display:none}body.wave .vik img.vf1{display:block}body.wave image.vf1{display:inline}
 .tag.pt3{width:26px;height:26px;margin:-13px 0 0 -13px;border:2.5px solid #e2b24a;border-radius:50%;box-shadow:0 0 10px #e2b24a}
 #tags.pick button.tag.pl{cursor:crosshair}
 .garland{position:absolute;left:0;right:0;top:0;height:96px;pointer-events:none;z-index:3}
@@ -753,13 +753,48 @@ function drawMissions() {
 }
 
 // ---------- Héros ----------
+// Héros vikings en pixel art 8-bit, chacun avec sa bannière à sa lettre
+const VIKING = (() => {
+  const LET = { quentin: ['.XXX.', 'X...X', 'X...X', 'X...X', 'X.X.X', 'X..X.', '.XX.X'], lea: ['X....', 'X....', 'X....', 'X....', 'X....', 'X....', 'XXXXX'], marin: ['X...X', 'XX.XX', 'X.X.X', 'X.X.X', 'X...X', 'X...X', 'X...X'] };
+  const BODY = {
+    quentin: ['...H......H...', '...HH.SS.HH...', '....HSSSSH....', '....SSSSSS....', '....PPPPPP....', '....PEPPEP....', '....BBPPBB..XX', '...BBBBBBBB.XX', '..FRRBBBBRRFXX', '.PRRRRRRRRRRPA', '.P.RRDGDDRR..A', '...RRRRRRRR..A', '....LL..LL...A', '....LL..LL....', '...KKK..KKK...'],
+    lea: ['............O.', '....YYYYYY.OOO', '...YYYYYYYY.O.', '...YPPPPPPY.A.', '...YPEPPEPY.A.', '...YPPPPPPY.A.', '...Y.PPPP.Y.A.', '...Y.RRRR.Y.A.', '..RRRRRRRRRRPA', '.PRRRRDGRRRR.A', '.P.RRRRRRRR..A', '...RRRRRRRR..A', '..RRRRRRRRRR.A', '..RRRRRRRRRR.A', '...KK....KK...'],
+    marin: ['..H....H..', '..HSSSSH..', '..SSSSSS..', '..PPPPPP..', '..PEPPEP..', '..PPPPPP..', '..RRRRRR..', '.PRRDDRRP.', '..RRRRRR..', '...L..L...', '..KK..KK..']
+  };
+  const PAL = { S: '#9aa3a8', H: '#eadfc4', P: '#e8b48a', E: '#1b120c', B: '#b5651d', D: '#5a3a1e', G: '#e0b84a', L: '#6b4a2e', K: '#2a1a10', A: '#6b4423', X: '#cfd6da', F: '#8a6a4a', Y: '#e8c66a', O: '#8fe3ff' };
+  const W = 24, HT = 27, k = 4, cache = {};
+  const shade = (c, f) => '#' + c.slice(1).match(/../g).map(h => Math.max(0, Math.min(255, Math.round(parseInt(h, 16) * f))).toString(16).padStart(2, '0')).join('');
+  const make = (h, wave) => {
+    const c = document.createElement('canvas'); c.width = W * k; c.height = HT * k; const g = c.getContext('2d');
+    const px = (x, y, col) => { g.fillStyle = col; g.fillRect(x * k, y * k, k, k); };
+    const body = BODY[h.id], bx = 1, by = HT - body.length, pal = { ...PAL, R: h.c };
+    const poleTop = h.id === 'marin' ? 5 : 0, fx = bx + 2, fy = poleTop + 1;
+    // hampe
+    px(bx + 1, poleTop, '#e0b84a'); for (let y = poleTop + 1; y < HT - 1; y++) px(bx + 1, y, '#6b4423');
+    // drapeau (9×10, queue d'aronde), qui ondule sur 2 images
+    for (let x = 0; x < 9; x++) for (let y = 0; y < 10; y++) {
+      const dy = wave && x >= 5 ? 1 : wave && x >= 3 ? 0 : 0, tail = y === 9;
+      if (tail && (x === 4 || x === 3 || x === 5)) continue;
+      const edge = x === 8 || y === 0 || (!tail && y === 8 && false), border = x === 0 || x === 8 || y === 0 || tail;
+      px(fx + x, fy + y + dy, border ? '#d9b44a' : x >= 6 && wave ? shade(h.c, .8) : h.c);
+    }
+    LET[h.id].forEach((r, y) => [...r].forEach((ch, x) => ch === 'X' && px(fx + 2 + x, fy + 1 + y + (wave && x + 2 >= 5 ? 1 : 0), '#f3e7c4')));
+    // le héros
+    body.forEach((r, y) => [...r].forEach((ch, x) => { const col = pal[ch]; if (col) px(bx + x, by + y, ch === 'R' && y > body.length - 4 && h.id !== 'lea' ? shade(h.c, .8) : col); }));
+    return c.toDataURL();
+  };
+  return { W, HT, img: (h, f) => (cache[h.id + f] ??= make(h, f)) };
+})();
 const tg = $('tokens'); const tok = {};
 heroes.forEach((h, i) => {
   const g = el('g', { class: 'tok' }, tg);
-  tok[h.id] = { g, off: (i - 1) * 22 };
+  tok[h.id] = { g, off: (i - 1) * 26 };
 });
-const drawTokens = () => heroes.forEach(h => tok[h.id].g.innerHTML = badge(h, S.heroes[h.id], 34).replace('<svg ', '<svg x="-17" y="-36" '));
-const moveTokens = () => heroes.forEach(h => { const s = S.heroes[h.id], t = tok[h.id]; t.g.style.transform = `translate(${s.x + t.off}px, ${s.y + 40}px)`; });
+const HPX = 1.45, vikingSVG = h => [0, 1].map(f => `<image class="vf${f}" href="${VIKING.img(h, f)}" x="${-VIKING.W * HPX / 2}" y="${-VIKING.HT * HPX}" width="${VIKING.W * HPX}" height="${VIKING.HT * HPX}" style="image-rendering:pixelated"/>`).join('');
+const drawTokens = () => heroes.forEach(h => { if (!tok[h.id].g.firstChild) tok[h.id].g.innerHTML = `<title>${esc(h.name)}</title>` + vikingSVG(h); });
+const vikingHTML = (h, px) => `<span class="vik" title="${esc(h.name)}">${[0, 1].map(f => `<img class="vf${f}" alt="${esc(h.name)}" src="${VIKING.img(h, f)}" width="${VIKING.W * px}" height="${VIKING.HT * px}">`).join('')}</span>`;
+setInterval(() => matchMedia('(prefers-reduced-motion: reduce)').matches || document.body.classList.toggle('wave'), 420);
+const moveTokens = () => heroes.forEach(h => { const s = S.heroes[h.id], t = tok[h.id]; t.g.style.transform = `translate(${s.x + t.off}px, ${s.y + 54}px)`; });
 
 // ---------- Menu de gauche ----------
 const level = xp => ({ lvl: 1 + Math.floor(xp / 100), pct: xp % 100 });
@@ -975,7 +1010,7 @@ async function init3D() {
   const update = () => {
     dyn.forEach(it => it.e.remove()); dyn = [];
     S.missions.forEach((m, i) => { const same = S.missions.filter((o, j) => j < i && Math.hypot(o.x - m.x, o.y - m.y) < 10).length; const e = mk(m.x, m.y, `<b><span>${m.explore ? '?' : '!'}</span></b><i style="background:${H[m.hero].c}"></i>`, 'mq3', 4, dyn, true); e.style.marginLeft = same * 24 + 'px'; e.setAttribute('aria-label', `Quête de ${H[m.hero].name} : ${m.title}`); e.onclick = () => showMission(m.id); });
-    heroes.forEach((h, i) => { const s = S.heroes[h.id]; const e = mk(s.x, s.y, badge(h, s, 34), 'hero3', 2, dyn); e.style.marginLeft = (i - 1) * 24 + 'px'; });
+    heroes.forEach((h, i) => { const s = S.heroes[h.id]; const e = mk(s.x, s.y, vikingHTML(h, 2), 'hero3', 2, dyn); e.style.marginLeft = (i - 1) * 34 + 'px'; });
     if (ui.view === 'form' && ui.pt) mk(ui.pt.x, ui.pt.y, '', 'pt3', 2, dyn);
     tags.classList.toggle('pick', ui.view === 'form');
   };
