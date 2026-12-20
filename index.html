@@ -1084,7 +1084,7 @@ function authHTML() {
   try {
     const V = 'https://www.gstatic.com/firebasejs/13.5.1/';
     const [{ initializeApp }, A, F] = await Promise.all([import(V + 'firebase-app.js'), import(V + 'firebase-auth.js'), import(V + 'firebase-firestore.js')]);
-    const app = initializeApp(FIREBASE), auth = A.getAuth(app), db = F.getFirestore(app), ref = F.doc(db, 'parties', 'compagnie');
+    const app = initializeApp(FIREBASE), auth = A.getAuth(app), db = F.initializeFirestore(app, { experimentalForceLongPolling: true }), ref = F.doc(db, 'parties', 'compagnie');
     const local = S; let unsub = null, pushT;
     // première partie commune : on part de zéro, sans les quêtes d'exemple
     const blank = () => ({ heroes: Object.fromEntries(heroes.map(h => [h.id, { xp: 0, ...home() }])), missions: [], done: [], next: 1 });
@@ -1093,16 +1093,18 @@ function authHTML() {
     CLOUD.claim = id => { if (CLOUD.user && !Object.values(CLOUD.membres).includes(id)) F.setDoc(ref, { membres: { [CLOUD.user.uid]: id } }, { merge: true }).catch(() => toast('Choix refusé')); };
     CLOUD.push = () => { if (!CLOUD.on) return; clearTimeout(pushT); pushT = setTimeout(() => F.setDoc(ref, { S: JSON.stringify(S), maj: Date.now() }, { merge: true }).catch(() => toast('Sauvegarde refusée')), 250); };
     A.onAuthStateChanged(auth, u => {
-      unsub?.(); unsub = null; if (!u && CLOUD.user && gateState !== 'closed') closeGate(); Object.assign(CLOUD, { user: u, on: false, denied: false, membres: {}, known: true });
+      unsub?.(); unsub = null; if (!u && CLOUD.user && gateState !== 'closed') closeGate(); Object.assign(CLOUD, { user: u, on: false, denied: false, membres: {}, known: true, slow: false, err: null }); clearTimeout(CLOUD.t);
       if (!u) { S = local; fill(); renderAll(); return; }
       renderAll();
       unsub = F.onSnapshot(ref, snap => {
         const d = snap.data();
-        if (!d) { F.setDoc(ref, { S: JSON.stringify(blank()), membres: {}, maj: Date.now() }).catch(() => {}); return; }
+        if (!d) { F.setDoc(ref, { S: JSON.stringify(blank()), membres: {}, maj: Date.now() }).catch(e => { CLOUD.err = 'création de la partie : ' + (e.code || e.message); renderAll(); }); return; }
+        clearTimeout(CLOUD.t); CLOUD.slow = false;
         CLOUD.on = true; CLOUD.membres = d.membres || {};
         if (d.S && !snap.metadata.hasPendingWrites) { try { S = JSON.parse(d.S); fill(); } catch {} }
         renderAll();
-      }, () => { CLOUD.denied = true; renderAll(); });
+      }, e => { CLOUD.denied = true; CLOUD.err = e.code === 'permission-denied' ? null : 'lecture : ' + (e.code || e.message); renderAll(); });
+      CLOUD.t = setTimeout(() => { if (CLOUD.on || CLOUD.user !== u) return; CLOUD.slow = true; renderAll(); F.getDocFromServer(ref).then(x => { CLOUD.err = x.exists() ? 'la base répond mais la partie ne se charge pas' : 'la base répond, partie vide'; renderAll(); }).catch(e => { CLOUD.err = 'base de données : ' + (e.code || e.message); renderAll(); }); }, 7000);
     });
   } catch (e) { CLOUD.fail = true; CLOUD.err = 'chargement de Firebase (' + (e?.message || e) + ')'; renderAll(); }
 })();
@@ -1125,7 +1127,7 @@ function renderGate() {
   else if (!CLOUD.known) h = `<p>Le tavernier consulte son registre…</p>${google}${visit}`;
   else if (!u) h = `<p>Halte, voyageur ! Seuls les membres de la compagnie entrent dans l'auberge. Dites votre nom au tavernier.</p>${google}${visit}<p class="small">Ouvrez le site dans Chrome ou Safari : la connexion est souvent bloquée depuis WhatsApp ou Messenger.</p>`;
   else if (CLOUD.denied) h = `<p>Le tavernier ne trouve pas <b>${esc(u.email || 'ce compte')}</b> dans le registre de la compagnie.</p><button class="gbtn" data-logout>Changer de compte</button>${visit}`;
-  else if (!CLOUD.on) h = `<p>Le tavernier vous reconnaît, ${esc((u.displayName || '').split(' ')[0])}… il cherche la clé.</p>`;
+  else if (!CLOUD.on) h = `<p>Le tavernier vous reconnaît, ${esc((u.displayName || '').split(' ')[0])}… il cherche la clé.</p>${CLOUD.slow ? `<p>Le registre de la compagnie ne répond pas.</p><button class="gbtn" data-logout>Se déconnecter</button>${visit}` : ''}`;
   else if (!CLOUD.membres[u.uid]) { const taken = Object.values(CLOUD.membres); h = `<p>Bienvenue ${esc((u.displayName || '').split(' ')[0])} ! Pour le registre : quel héros es-tu ?</p><div class="claim">${PLAYERS.map(id => `<button data-claim="${id}" style="background:${H[id].c}"${taken.includes(id) ? ' disabled' : ''}>${H[id].name}</button>`).join('')}</div>`; }
   else { h = `<p>Entre, ${H[CLOUD.membres[u.uid]].name} ! La compagnie t'attend.</p>`; box.innerHTML = h; openGate(); return; }
   const ERR = { 'auth/unauthorized-domain': "Firebase refuse ce site : ajoute quentinppp.github.io dans Authentication, onglet Paramètres, Domaines autorisés.", 'auth/operation-not-allowed': "La connexion Google n'est pas activée dans Firebase : Authentication, Mode de connexion, Google.", 'auth/popup-blocked': 'La fenêtre Google a été bloquée : ouvre le site directement dans Chrome.', 'auth/network-request-failed': 'Pas de réseau : réessaie dans un instant.', 'auth/internal-error': 'Google a eu un souci : réessaie.' };
