@@ -227,6 +227,16 @@ button.tag{pointer-events:auto;background:none;border:0;min-height:0;padding:2px
   .zoom,.views3d{bottom:calc(70px + env(safe-area-inset-bottom))}
 }
 @media (prefers-reduced-motion:reduce){#panel,#card{transition:none;animation:none}}
+
+.auth{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line);background:#1a1610;padding:10px 12px;margin:10px 0 4px;border-radius:8px;font-size:15px}
+.auth p{margin:0;flex:1 1 180px}
+.auth img{width:36px;height:36px;border-radius:50%;border:1px solid var(--gold)}
+.gbtn{display:inline-flex;align-items:center;gap:10px;background:#f2ead6;color:#2a1d08;border-color:#d4a84a;font-family:Alegreya,serif;font-weight:700;font-size:16px;border-radius:8px}
+.gbtn:hover{color:#000;background:#fff6e0}
+.gbtn svg{width:20px;height:20px}
+.moi{font:italic 13px Alegreya,serif;color:#f3d27a;border:1px solid #7a6337;border-radius:9px;padding:0 6px;margin-left:4px;vertical-align:2px}
+.claim{display:flex;gap:8px;width:100%}
+.claim button{flex:1;color:#fff;border-radius:8px}
 </style>
 </head>
 <body data-mt="carte">
@@ -556,7 +566,9 @@ try { S = window.claude?.hot?.data?.S || JSON.parse(localStorage.getItem(KEY)) |
 const fill = () => heroes.forEach(h => { const x = S.heroes[h.id]; x.title ??= h.title; x.frame ??= 'simple'; x.avatar ??= null; x.owned ??= []; x.evOwned ??= []; x.ev ??= {}; });
 fill();
 let ui = window.claude?.hot?.data?.ui || { view: 'list' };
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+const save = () => { if (CLOUD.on) return CLOUD.push?.(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
+// Partie partagée : remplie par la connexion Google plus bas.
+const CLOUD = { user: null, on: false, denied: false, fail: false, membres: {} };
 window.claude?.hot?.snapshot?.(() => ({ S, ui }));
 
 // ---------- Noms ----------
@@ -676,11 +688,11 @@ function renderPanel() {
       <p class="muted">Dans cette ébauche, l'email ne part pas encore : l'envoi sera branché sur le vrai site.</p>
       <div class="row"><button id="m-copy">Copier le texte</button><button class="go" id="m-ok">Retour</button></div>`;
   } else {
-    h += `<section data-sec="compagnie"><h2>Personnages</h2>` + heroes.map(hh => {
+    h += `<section data-sec="compagnie">${authHTML()}<h2>Personnages</h2>` + heroes.map(hh => {
       const s = S.heroes[hh.id], { lvl, pct } = level(s.xp), mine = S.missions.filter(m => m.hero === hh.id);
       const t = trophies(hh.id);
       return `<div class="hero" id="hero-${hh.id}"><div class="badge">${badge(hh, s, 72)}</div>
-        <div><span class="lvl">Niv. ${lvl}</span><b>${hh.name}</b><div class="st">${esc(s.title)}</div>
+        <div><span class="lvl">Niv. ${lvl}</span><b>${hh.name}</b>${CLOUD.on && CLOUD.membres[CLOUD.user?.uid] === hh.id ? ' <span class="moi">c\'est toi</span>' : ''}<div class="st">${esc(s.title)}</div>
         <div class="bar" role="progressbar" aria-label="Expérience de ${hh.name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><i style="width:${pct}%"></i></div>
         <div class="st">${mine.length ? `En quête : <em>${esc(mine[0].title)}</em>${mine.length > 1 ? ` (+${mine.length - 1})` : ''}` : 'Au repos'} · ${s.xp} XP</div></div>
         <div class="row2"><button data-mission="${hh.id}">Missionner</button><button data-rw="${hh.id}"${t > 0 ? ' class="go"' : ''}>Récompenses${t > 0 ? ` <span class="pill">${t}</span>` : ''}</button></div></div>`;
@@ -924,7 +936,12 @@ document.querySelectorAll('.tabbar [data-mt]').forEach(b => b.onclick = () => {
   if (t === document.body.dataset.mt && t !== 'carte') return setTab('carte');
   closeCard(); setTab(t);
 });
-panel.addEventListener('click', e => { if (e.target.closest('[data-close]')) setTab('carte'); });
+panel.addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) setTab('carte');
+  if (e.target.closest('[data-login]')) CLOUD.login ? CLOUD.login() : toast('Connexion Google indisponible pour le moment');
+  if (e.target.closest('[data-logout]')) CLOUD.logout?.();
+  const c = e.target.closest('[data-claim]'); if (c) CLOUD.claim?.(c.dataset.claim);
+});
 // glisser la poignée vers le bas pour refermer
 {
   let y0 = null;
@@ -933,6 +950,47 @@ panel.addEventListener('click', e => { if (e.target.closest('[data-close]')) set
   addEventListener('pointerup', e => { if (y0 == null) return; const dy = e.clientY - y0; y0 = null; panel.style.transition = panel.style.transform = ''; if (dy > 70) setTab('carte'); });
 }
 MOB.addEventListener?.('change', () => renderAll());
+
+// ---------- Connexion Google et partie partagée (Firebase) ----------
+// La configuration web Firebase est publique par nature : l'accès est protégé par les règles Firestore.
+const FIREBASE = { apiKey: 'AIzaSyDpBJwCa1EetU8on3rkwTGJTmAa16ybyBo', authDomain: 'aventruffiers.firebaseapp.com', projectId: 'aventruffiers', storageBucket: 'aventruffiers.firebasestorage.app', messagingSenderId: '387555381406', appId: '1:387555381406:web:7795c31565a27c623b6b8f' };
+const PLAYERS = ['quentin', 'lea'];
+function authHTML() {
+  const u = CLOUD.user, gIcon = `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.8l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>`;
+  if (!u) return `<div class="auth"><p>${CLOUD.fail ? 'Connexion Google indisponible pour le moment.' : 'Connectez-vous pour retrouver la partie de la compagnie. Sans connexion, la carte montre une partie d\'exemple.'}</p><button class="gbtn" data-login>${gIcon}Se connecter avec Google</button></div>`;
+  const pic = u.photoURL ? `<img src="${esc(u.photoURL)}" alt="" referrerpolicy="no-referrer">` : '';
+  if (CLOUD.denied) return `<div class="auth">${pic}<p>Ce compte Google n'a pas accès à la partie de la compagnie.</p><button data-logout>Se déconnecter</button></div>`;
+  if (!CLOUD.on) return `<div class="auth">${pic}<p>Ouverture de la partie commune…</p></div>`;
+  const me = CLOUD.membres[u.uid], taken = Object.values(CLOUD.membres);
+  if (!me) return `<div class="auth">${pic}<p>Bienvenue ${esc(u.displayName || '')} ! Quel héros es-tu ?</p><div class="claim">${PLAYERS.map(id => `<button data-claim="${id}" style="background:${H[id].c}"${taken.includes(id) ? ' disabled' : ''}>${H[id].name}</button>`).join('')}</div></div>`;
+  return `<div class="auth">${pic}<p>Connecté : <b>${H[me].name}</b>, ${esc(S.heroes[me].title)}. La partie est partagée avec la compagnie.</p><button data-logout>Se déconnecter</button></div>`;
+}
+(async () => {
+  try {
+    const V = 'https://www.gstatic.com/firebasejs/13.5.1/';
+    const [{ initializeApp }, A, F] = await Promise.all([import(V + 'firebase-app.js'), import(V + 'firebase-auth.js'), import(V + 'firebase-firestore.js')]);
+    const app = initializeApp(FIREBASE), auth = A.getAuth(app), db = F.getFirestore(app), ref = F.doc(db, 'parties', 'compagnie');
+    const local = S; let unsub = null, pushT;
+    // première partie commune : on part de zéro, sans les quêtes d'exemple
+    const blank = () => ({ heroes: Object.fromEntries(heroes.map(h => [h.id, { xp: 0, ...home() }])), missions: [], done: [], next: 1 });
+    CLOUD.login = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => { if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') toast(e.code === 'auth/popup-blocked' ? 'Fenêtre bloquée : ouvrez le site dans Chrome' : 'Connexion impossible'); });
+    CLOUD.logout = () => A.signOut(auth);
+    CLOUD.claim = id => { if (CLOUD.user && !Object.values(CLOUD.membres).includes(id)) F.setDoc(ref, { membres: { [CLOUD.user.uid]: id } }, { merge: true }).catch(() => toast('Choix refusé')); };
+    CLOUD.push = () => { if (!CLOUD.on) return; clearTimeout(pushT); pushT = setTimeout(() => F.setDoc(ref, { S: JSON.stringify(S), maj: Date.now() }, { merge: true }).catch(() => toast('Sauvegarde refusée')), 250); };
+    A.onAuthStateChanged(auth, u => {
+      unsub?.(); unsub = null; Object.assign(CLOUD, { user: u, on: false, denied: false, membres: {} });
+      if (!u) { S = local; fill(); renderAll(); return; }
+      renderAll();
+      unsub = F.onSnapshot(ref, snap => {
+        const d = snap.data();
+        if (!d) { F.setDoc(ref, { S: JSON.stringify(blank()), membres: {}, maj: Date.now() }).catch(() => {}); return; }
+        CLOUD.on = true; CLOUD.membres = d.membres || {};
+        if (d.S && !snap.metadata.hasPendingWrites) { try { S = JSON.parse(d.S); fill(); } catch {} }
+        renderAll();
+      }, () => { CLOUD.denied = true; renderAll(); });
+    });
+  } catch { CLOUD.fail = true; renderAll(); }
+})();
 
 fit(); renderAll();
 try { if (localStorage.getItem('aventruffiers-mode') === '3d') setMode('3d'); } catch {}
